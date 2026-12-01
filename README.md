@@ -20,15 +20,21 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 
 ## Features
 
-- Sidebar filters: EPA region, state, and industry category (all multi-select), plus an "active only" toggle
-- Top-line metric: total matching facilities (plus states, significant non-compliance count, total penalties)
-- Interactive map of facilities (latitude/longitude, hover for name and industry)
-- Bar charts of facility counts by state and by industry category
-- Data table with a **Download CSV** button for the filtered rows
+- **Active facilities only.** Facilities ECHO doesn't flag as active are dropped.
+- **Three tabs**, each with one map, KPIs, charts, a prospect ranking and a data table:
+  - **Overview:** all industries
+  - **Growth markets:** semiconductors, batteries, data centers
+  - **Pharmaceutical:** 325411–325414, 424210, 621511, 621512, Bio Research, Pharma & Drug Retailers
+- **Four industry colors** (from the ThermGAS deck): semiconductors purple, batteries terracotta,
+  data centers steel blue, pharmaceutical sage.
+- **Automatic priority map:** select one or more industries in a tab and its map switches from
+  industry colors to prospect-priority shading (darker and bigger = higher priority, grey = Tier 4).
+- **Sidebar:** EPA region (with a short description card per region) and state; applies to all tabs.
+- **CSV downloads** for each ranking and each tab's facility table.
 
-## Semiconductor prospect ranking
+## Prospect ranking
 
-Every semiconductor facility (NAICS 334413) gets a national rank within its industry
+Every active facility gets a national rank within each industry it belongs to
 (1 = strongest prospect for ThermGAS). Nobody is removed.
 
 - **Size signs (0–4):** one point each for reporting greenhouse gases (25,000+ t CO2e/yr),
@@ -37,12 +43,12 @@ Every semiconductor facility (NAICS 334413) gets a national rank within its indu
 - **EPA programs (0–3):** air, water, hazardous waste.
 - **Sort order:** primary-activity facilities first → more size signs → more programs →
   larger emissions (GHG CO2e, then TRI on-site lbs).
-- *Primary activity* = 334413 is the facility's only NAICS code, or EPA's air or water
-  program lists 334413 as its industry.
+- *Primary activity* = the industry's code is the facility's only NAICS code, or EPA's air or
+  water program lists it as the facility's industry.
+- **Tiers:** Tier 1 = primary + 3–4 size signs; Tier 2 = primary + 1–2; Tier 3 = primary + 0;
+  Tier 4 = industry is a secondary activity.
 
-Map dots and the table's Tier column are shaded from dark purple (Tier 1, top priority)
-to light purple and grey (Tier 4). The logic lives in `rank_prospects()` in
-`echo_data.py`, so other industries can be ranked the same way later.
+The scoring lives in `rank_prospects()` in `echo_data.py`; tiers and colors are in `app.py`.
 
 ## How the data works
 
