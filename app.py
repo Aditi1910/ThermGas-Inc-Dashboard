@@ -7,7 +7,7 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
-from echo_data import NAICS_LABELS, load_facilities
+from echo_data import CATEGORY_CODES, load_facilities
 
 ONE_WEEK = 7 * 24 * 60 * 60  # seconds
 
@@ -73,11 +73,11 @@ state_pool = data if not sel_regions else data[data["FacEPARegion"].isin(sel_reg
 states = sorted(state_pool["FacState"].unique())
 sel_states = st.sidebar.multiselect("State", states, placeholder="All states")
 
-industries = list(NAICS_LABELS.values())
+industries = list(CATEGORY_CODES)
 sel_industries = st.sidebar.multiselect(
     "Industry category",
     industries,
-    format_func=lambda lbl: f"{lbl} ({[k for k, v in NAICS_LABELS.items() if v == lbl][0]})",
+    format_func=lambda lbl: f"{lbl} ({', '.join(CATEGORY_CODES[lbl])})",
     placeholder="All industries",
 )
 
@@ -102,7 +102,7 @@ if active_only:
 st.title("ThermGas Inc. Facilities Dashboard")
 st.caption(
     "Facilities regulated by the U.S. EPA in semiconductor, battery, data center, "
-    "pharmaceutical, biologics, drug wholesale, and medical lab / imaging industries."
+    "pharmaceutical, biologics, bio research, drug wholesale and retail, and medical lab / imaging industries."
 )
 
 c1, c2, c3, c4 = st.columns(4)

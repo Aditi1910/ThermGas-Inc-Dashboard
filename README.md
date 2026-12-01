@@ -1,6 +1,6 @@
 # ThermGas Inc. Facilities Dashboard
 
-A Streamlit dashboard of EPA-regulated facilities in ten high-tech and life-science
+A Streamlit dashboard of EPA-regulated facilities in 12 high-tech and life-science
 industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 
 | NAICS  | Industry |
@@ -15,6 +15,8 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 | 424210 | Drugs & Druggists' Sundries Wholesalers |
 | 621511 | Medical Laboratories |
 | 621512 | Diagnostic Imaging Centers |
+| 541714, 541711 | Bio Research (biotechnology R&D) |
+| 45611, 446110 | Pharma & Drug Retailers (pharmacies; 45611 also catches 456110) |
 
 ## Features
 
@@ -36,7 +38,7 @@ No data files live in this repo. On first load the app calls the
 
 ECHO stores several space-separated NAICS codes per facility (e.g. `33422 334413`).
 The app re-checks every code with a **prefix match**, so a facility matches if *any*
-of its codes starts with one of the ten values above. A facility can belong to more
+of its codes starts with one of the codes above. A facility can belong to more
 than one category; the industry bar chart counts it in each.
 
 **Weekly refresh:** the result is cached with `st.cache_data(ttl=7 days)`, so the app

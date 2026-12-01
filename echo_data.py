@@ -22,7 +22,7 @@ import requests
 API_BASE = "https://echodata.epa.gov/echo/echo_rest_services"
 EXPORTER_URL = "https://echo.epa.gov/files/echodownloads/echo_exporter.zip"
 
-# Exactly the 10 NAICS codes in scope, with friendly labels.
+# The NAICS codes in scope (14 codes, 12 categories), with friendly labels.
 # Matching is by PREFIX, so "33591" also catches 335910 / 335911 / 335912.
 NAICS_LABELS: dict[str, str] = {
     "334413": "Semiconductor Manufacturing",
@@ -35,7 +35,17 @@ NAICS_LABELS: dict[str, str] = {
     "424210": "Drugs & Druggists' Sundries Wholesalers",
     "621511": "Medical Laboratories",
     "621512": "Diagnostic Imaging Centers",
+    # Several codes can share one category label
+    "541714": "Bio Research",  # R&D in biotechnology (except nanobiotechnology)
+    "541711": "Bio Research",  # R&D in biotechnology (pre-2017 NAICS code)
+    "45611": "Pharma & Drug Retailers",  # 456110 pharmacies & drug retailers (2022 NAICS)
+    "446110": "Pharma & Drug Retailers",  # same industry, pre-2022 NAICS code
 }
+
+# Category label -> the NAICS codes it covers (e.g. "Bio Research" -> ["541714", "541711"])
+CATEGORY_CODES: dict[str, list[str]] = {}
+for _code, _label in NAICS_LABELS.items():
+    CATEGORY_CODES.setdefault(_label, []).append(_code)
 
 # ECHO "all data" column IDs (from echo_rest_services.metadata) -> output column names
 API_COLUMNS: dict[int, str] = {
@@ -96,8 +106,8 @@ def match_categories(naics_field: object) -> list[str]:
     codes = naics_field.replace(",", " ").split()
     return [
         label
-        for prefix, label in NAICS_LABELS.items()
-        if any(code.startswith(prefix) for code in codes)
+        for label, prefixes in CATEGORY_CODES.items()
+        if any(code.startswith(p) for code in codes for p in prefixes)
     ]
 
 
