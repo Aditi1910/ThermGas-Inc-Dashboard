@@ -7,12 +7,33 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
-from echo_data import CATEGORY_CODES, load_facilities
+from echo_data import CATEGORY_CODES, load_facilities, rank_prospects
 
 ONE_WEEK = 7 * 24 * 60 * 60  # seconds
 
 # Palette from the ThermGAS client presentation (also set in .streamlit/config.toml)
 PURPLE, BEIGE, GREY, WHITE = "#7A5C99", "#ECE6DD", "#72768A", "#FFFFFF"
+
+SEMIS = "Semiconductor Manufacturing"
+# Priority tiers follow the ranking order (dark purple = strongest prospect)
+TIERS: list[tuple[str, str, str]] = [
+    ("Tier 1 · Top priority", "Primary activity, 3–4 size signs", "#4A3463"),
+    ("Tier 2 · High", "Primary activity, 1–2 size signs", "#7A5C99"),
+    ("Tier 3 · Moderate", "Primary activity, no size signs", "#B8A6CE"),
+    ("Tier 4 · Low", "Semiconductors are a secondary activity", "#A9ADBB"),
+]
+
+
+def tier_of(row: pd.Series) -> int:
+    if not row["Primary"]:
+        return 3
+    if row["SizeSigns"] >= 3:
+        return 0
+    return 1 if row["SizeSigns"] >= 1 else 2
+
+
+def hex_rgb(h: str, alpha: int = 220) -> list[int]:
+    return [int(h[i : i + 2], 16) for i in (1, 3, 5)] + [alpha]
 
 # EPA's 10 regions: (regional office, states/territories, short description)
 REGION_INFO: dict[str, tuple[str, str, str]] = {
@@ -42,14 +63,16 @@ st.set_page_config(page_title="ThermGas Inc. Facilities Dashboard", page_icon="�
 
 
 @st.cache_data(ttl=ONE_WEEK, show_spinner="Pulling the latest facility data from EPA ECHO…")
-def get_data() -> tuple[pd.DataFrame, str, str]:
+def get_data() -> tuple[pd.DataFrame, pd.DataFrame, str, str]:
     df, source = load_facilities()
+    ranked = rank_prospects(df, SEMIS)
+    ranked["TierIdx"] = ranked.apply(tier_of, axis=1)
     fetched = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    return df, source, fetched
+    return df, ranked, source, fetched
 
 
 try:
-    data, source, fetched_at = get_data()
+    data, semis_ranked, source, fetched_at = get_data()
 except Exception as err:  # noqa: BLE001
     st.error(f"Could not load data from EPA ECHO right now. Please try again later.\n\n{err}")
     st.stop()
@@ -180,6 +203,117 @@ st.altair_chart(
 )
 st.caption("A facility with several matching NAICS codes is counted in each of its categories.")
 
+# ---------------------------------------------------------------- semiconductor prospect ranking
+if not sel_industries or SEMIS in sel_industries:
+    st.subheader("Semiconductor prospect ranking")
+    st.caption(
+        "Every semiconductor facility (NAICS 334413) is ranked nationally within its industry; "
+        "1 is the strongest prospect. The region, state and active filters narrow the list "
+        "but don't change the ranks."
+    )
+    with st.expander("How the ranking works"):
+        st.markdown(
+            "**Size signs (0–4 points)**, one point for each EPA threshold crossed:\n"
+            "1. Reports greenhouse gases (25,000+ metric tons CO₂e a year)\n"
+            "2. Reports toxic chemical releases (Toxics Release Inventory)\n"
+            "3. Is an EPA “major” facility\n"
+            "4. Is a large quantity hazardous waste generator (1,000+ kg a month)\n\n"
+            "**EPA programs (0–3):** air, water, hazardous waste.\n\n"
+            "**Sort order:** (1) facilities whose primary activity is semiconductors come first, "
+            "(2) more size signs, (3) more EPA programs, (4) larger emissions (GHG CO₂e, then TRI "
+            "on-site pounds) break ties. Nobody is removed.\n\n"
+            "*Primary activity* = 334413 is the facility's only NAICS code, or EPA's air or water "
+            "program lists 334413 as its industry."
+        )
+
+    sr = semis_ranked
+    if sel_regions:
+        sr = sr[sr["FacEPARegion"].isin(sel_regions)]
+    if sel_states:
+        sr = sr[sr["FacState"].isin(sel_states)]
+    if active_only:
+        sr = sr[sr["FacActiveFlag"] == "Y"]
+
+    # Tier legend with counts
+    counts = sr["TierIdx"].value_counts()
+    cols = st.columns(len(TIERS))
+    for i, (name, rule, color) in enumerate(TIERS):
+        cols[i].markdown(
+            f"<span style='display:inline-block;width:12px;height:12px;border-radius:50%;"
+            f"background:{color};margin-right:6px'></span><b>{name}</b><br>"
+            f"<span style='color:{GREY};font-size:0.85em'>{rule}</span><br>"
+            f"<span style='font-size:1.4em'>{int(counts.get(i, 0)):,}</span> facilities",
+            unsafe_allow_html=True,
+        )
+
+    sgeo = sr.dropna(subset=["FacLat", "FacLong"]).copy()
+    sgeo = sgeo[sgeo["FacLat"].between(-90, 90) & sgeo["FacLong"].between(-180, 180)]
+    sgeo["color"] = sgeo["TierIdx"].map(lambda t: hex_rgb(TIERS[t][2]))
+    sgeo["radius"] = sgeo["TierIdx"].map({0: 9000, 1: 6500, 2: 4500, 3: 3500})
+    sgeo["TierName"] = sgeo["TierIdx"].map(lambda t: TIERS[t][0])
+    sgeo = sgeo.sort_values("Rank", ascending=False)  # strongest prospects drawn on top
+    st.pydeck_chart(
+        pdk.Deck(
+            map_style=None,
+            initial_view_state=pdk.ViewState(
+                latitude=float(sgeo["FacLat"].median()) if len(sgeo) else 39.5,
+                longitude=float(sgeo["FacLong"].median()) if len(sgeo) else -98.35,
+                zoom=3 if not sel_states else 5,
+            ),
+            layers=[
+                pdk.Layer(
+                    "ScatterplotLayer",
+                    data=sgeo[["FacName", "FacCity", "FacState", "Rank", "TierName", "SizeSigns",
+                               "Programs", "FacLat", "FacLong", "color", "radius"]],
+                    get_position="[FacLong, FacLat]",
+                    get_fill_color="color",
+                    get_radius="radius",
+                    radius_min_pixels=3,
+                    radius_max_pixels=12,
+                    pickable=True,
+                )
+            ],
+            tooltip={"text": "#{Rank} {FacName}\n{FacCity}, {FacState}\n{TierName}\n"
+                             "Size signs: {SizeSigns}/4 · Programs: {Programs}/3"},
+        ),
+        height=480,
+    )
+
+    yn = lambda b: "✓" if b else ""  # noqa: E731
+    rank_table = pd.DataFrame({
+        "Rank": sr["Rank"],
+        "Tier": sr["TierIdx"].map(lambda t: TIERS[t][0]),
+        "Facility": sr["FacName"],
+        "City": sr["FacCity"],
+        "State": sr["FacState"],
+        "Primary activity": sr["Primary"].map(yn),
+        "Size signs (0–4)": sr["SizeSigns"],
+        "GHG reporter": sr["SignGHG"].map(yn),
+        "TRI reporter": sr["SignTRI"].map(yn),
+        "EPA major": sr["SignMajor"].map(yn),
+        "Large haz-waste generator": sr["SignLQG"].map(yn),
+        "EPA programs (0–3)": sr["Programs"],
+        "GHG (t CO₂e)": sr["GHGCO2Releases"].round(0),
+        "TRI on-site releases (lbs)": sr["TRIOnSiteReleases"].round(0),
+        "NAICS Codes": sr["FacNAICSCodes"],
+        "FRS Registry ID": sr["RegistryID"],
+    })
+    tier_colors = {name: color for name, _, color in TIERS}
+    styled = rank_table.style.apply(
+        lambda col: [
+            f"background-color:{tier_colors[v]};color:{'#FFFFFF' if v.startswith(('Tier 1', 'Tier 2')) else '#2D3142'}"
+            for v in col
+        ],
+        subset=["Tier"],
+    ).format({"GHG (t CO₂e)": "{:,.0f}", "TRI on-site releases (lbs)": "{:,.0f}"})
+    st.dataframe(styled, width="stretch", hide_index=True, height=420)
+    st.download_button(
+        "Download semiconductor ranking as CSV",
+        data=rank_table.to_csv(index=False).encode("utf-8"),
+        file_name="semiconductor_prospect_ranking.csv",
+        mime="text/csv",
+    )
+
 # ---------------------------------------------------------------- table + download
 st.subheader("Facility data")
 table = df.drop(columns=["Categories"]).rename(
@@ -203,6 +337,17 @@ table = df.drop(columns=["Categories"]).rename(
         "FacFormalActionCount": "Formal Actions (5 yr)",
         "FacTotalPenalties": "Total Penalties ($)",
         "FacActiveFlag": "Active",
+        "RCRAPermitTypes": "RCRA Generator Type",
+        "GHGCO2Releases": "GHG (t CO2e)",
+        "FacMajorFlag": "EPA Major",
+        "AIRFlag": "Air Program",
+        "NPDESFlag": "Water Program",
+        "RCRAFlag": "Haz-Waste Program",
+        "TRIFlag": "TRI Reporter",
+        "GHGFlag": "GHG Reporter",
+        "CAANAICS": "Air Program NAICS",
+        "CWANAICS": "Water Program NAICS",
+        "TRIOnSiteReleases": "TRI On-site Releases (lbs)",
     }
 )
 first = ["Facility", "Industry", "City", "State", "EPA Region", "NAICS Codes"]

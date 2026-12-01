@@ -26,6 +26,24 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 - Bar charts of facility counts by state and by industry category
 - Data table with a **Download CSV** button for the filtered rows
 
+## Semiconductor prospect ranking
+
+Every semiconductor facility (NAICS 334413) gets a national rank within its industry
+(1 = strongest prospect for ThermGAS). Nobody is removed.
+
+- **Size signs (0–4):** one point each for reporting greenhouse gases (25,000+ t CO2e/yr),
+  reporting toxic releases (TRI), being an EPA "major" facility, and being a large quantity
+  hazardous waste generator (1,000+ kg/month).
+- **EPA programs (0–3):** air, water, hazardous waste.
+- **Sort order:** primary-activity facilities first → more size signs → more programs →
+  larger emissions (GHG CO2e, then TRI on-site lbs).
+- *Primary activity* = 334413 is the facility's only NAICS code, or EPA's air or water
+  program lists 334413 as its industry.
+
+Map dots and the table's Tier column are shaded from dark purple (Tier 1, top priority)
+to light purple and grey (Tier 4). The logic lives in `rank_prospects()` in
+`echo_data.py`, so other industries can be ranked the same way later.
+
 ## How the data works
 
 No data files live in this repo. On first load the app calls the

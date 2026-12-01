@@ -68,6 +68,18 @@ API_COLUMNS: dict[int, str] = {
     56: "FacFormalActionCount",
     62: "FacTotalPenalties",
     97: "FacActiveFlag",
+    # Fields used by the prospect ranking (see rank_prospects)
+    34: "RCRAPermitTypes",
+    69: "GHGCO2Releases",
+    75: "FacMajorFlag",
+    100: "AIRFlag",
+    101: "NPDESFlag",
+    103: "RCRAFlag",
+    104: "TRIFlag",
+    105: "GHGFlag",
+    106: "CAANAICS",
+    117: "CWANAICS",
+    138: "TRIOnSiteReleases",
 }
 
 # Same fields in the ECHO Exporter flat file -> API-style names
@@ -90,6 +102,17 @@ EXPORTER_COLUMNS: dict[str, str] = {
     "FAC_FORMAL_ACTION_COUNT": "FacFormalActionCount",
     "FAC_TOTAL_PENALTIES": "FacTotalPenalties",
     "FAC_ACTIVE_FLAG": "FacActiveFlag",
+    "RCRA_PERMIT_TYPES": "RCRAPermitTypes",
+    "GHG_CO2_RELEASES": "GHGCO2Releases",
+    "FAC_MAJOR_FLAG": "FacMajorFlag",
+    "AIR_FLAG": "AIRFlag",
+    "NPDES_FLAG": "NPDESFlag",
+    "RCRA_FLAG": "RCRAFlag",
+    "TRI_FLAG": "TRIFlag",
+    "GHG_FLAG": "GHGFlag",
+    "CAA_NAICS": "CAANAICS",
+    "CWA_NAICS": "CWANAICS",
+    "TRI_ON_SITE_RELEASES": "TRIOnSiteReleases",
 }
 
 TIMEOUT = 300  # seconds; the download of ~12k rows normally takes < 15 s
@@ -179,8 +202,75 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     if "FacEPARegion" in df:
         region = pd.to_numeric(df["FacEPARegion"], errors="coerce")
         df["FacEPARegion"] = region.map(lambda x: f"Region {int(x)}" if pd.notna(x) else "Unknown")
+    for col in ("GHGCO2Releases", "TRIOnSiteReleases"):
+        if col in df:
+            df[col] = pd.to_numeric(
+                df[col].astype(str).str.replace(",", ""), errors="coerce"
+            ).fillna(0.0)
     df["FacState"] = df["FacState"].fillna("Unknown").str.strip().str.upper()
     return df.drop_duplicates("RegistryID").reset_index(drop=True)
+
+
+def _flag(df: pd.DataFrame, col: str) -> pd.Series:
+    """True where an ECHO Y/N flag column is 'Y' (missing column -> all False)."""
+    if col not in df:
+        return pd.Series(False, index=df.index)
+    return df[col].fillna("").str.strip().str.upper().eq("Y")
+
+
+def rank_prospects(df: pd.DataFrame, category: str) -> pd.DataFrame:
+    """Score and rank every facility in one industry category (rank 1 = strongest prospect).
+
+    Size signs (0-4): one point each for
+      1. reports greenhouse gases (GHGRP, >= 25,000 t CO2e/yr)   -> GHGFlag
+      2. reports toxic releases (Toxics Release Inventory)        -> TRIFlag
+      3. is an EPA "major" facility                               -> FacMajorFlag
+      4. is a large quantity hazardous waste generator (LQG)      -> RCRAPermitTypes has "LQG"
+    EPA programs (0-3): air (AIRFlag), water (NPDESFlag), hazardous waste (RCRAFlag).
+
+    Sort order: primary-activity facilities first, then more size signs, then more
+    programs, then larger emissions (GHG CO2e, then TRI on-site pounds) to break ties.
+    Nobody is removed.
+    """
+    prefixes = CATEGORY_CODES[category]
+    out = df[df["Categories"].map(lambda cats: category in cats)].copy()
+
+    def starts(field: object) -> bool:
+        return isinstance(field, str) and any(
+            code.startswith(p) for code in field.replace(",", " ").split() for p in prefixes
+        )
+
+    # "Primary activity": the industry is the facility's only NAICS code on record,
+    # or EPA's air or water program lists it as the facility's industry.
+    only_code = out["FacNAICSCodes"].fillna("").map(
+        lambda f: bool(f.split()) and all(starts(c) for c in f.replace(",", " ").split())
+    )
+    program_code = out.get("CAANAICS", pd.Series(index=out.index)).map(starts) | out.get(
+        "CWANAICS", pd.Series(index=out.index)
+    ).map(starts)
+    out["Primary"] = only_code | program_code
+
+    out["SignGHG"] = _flag(out, "GHGFlag")
+    out["SignTRI"] = _flag(out, "TRIFlag")
+    out["SignMajor"] = _flag(out, "FacMajorFlag")
+    out["SignLQG"] = out.get("RCRAPermitTypes", pd.Series("", index=out.index)).fillna("").str.contains(
+        r"\bLQG\b", regex=True
+    )
+    out["SizeSigns"] = out[["SignGHG", "SignTRI", "SignMajor", "SignLQG"]].sum(axis=1).astype(int)
+    out["Programs"] = (
+        _flag(out, "AIRFlag").astype(int) + _flag(out, "NPDESFlag").astype(int) + _flag(out, "RCRAFlag").astype(int)
+    )
+    for col in ("GHGCO2Releases", "TRIOnSiteReleases"):
+        if col not in out:
+            out[col] = 0.0
+
+    out = out.sort_values(
+        ["Primary", "SizeSigns", "Programs", "GHGCO2Releases", "TRIOnSiteReleases", "FacName"],
+        ascending=[False, False, False, False, False, True],
+        kind="mergesort",
+    ).reset_index(drop=True)
+    out["Rank"] = range(1, len(out) + 1)
+    return out
 
 
 def load_facilities() -> tuple[pd.DataFrame, str]:
