@@ -21,9 +21,9 @@ pd.set_option("styler.render.max_elements", 2_000_000)  # pharmacy ranking has ~
 PURPLE, GREY = "#7A5C99", "#72768A"
 GROUP_COLORS = {
     "Semiconductors": "#7A5C99",  # purple
-    "Batteries": "#C0704F",  # terracotta
-    "Data centers": "#5276A8",  # steel blue
-    "Pharmaceutical": "#5E8C74",  # sage
+    "Batteries": "#E07B39",  # orange
+    "Data centers": "#4E9A5E",  # green
+    "Pharmaceutical": "#2F5597",  # blue
 }
 CATEGORY_GROUP = {
     "Semiconductor Manufacturing": "Semiconductors",

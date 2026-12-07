@@ -25,8 +25,8 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
   - **Overview:** all industries
   - **Growth markets:** semiconductors, batteries, data centers
   - **Pharmaceutical:** 325411–325414, 424210, 621511, 621512, Bio Research, Pharma & Drug Retailers
-- **Four industry colors** (from the ThermGAS deck): semiconductors purple, batteries terracotta,
-  data centers steel blue, pharmaceutical sage.
+- **Four industry colors:** semiconductors purple, batteries orange, data centers
+  green, pharmaceutical blue.
 - **Automatic priority map:** select one or more industries in a tab and its map switches from
   industry colors to prospect-priority shading (darker and bigger = higher priority, grey = Tier 4).
 - **Sidebar:** EPA region (with a short description card per region) and state; applies to all tabs.
