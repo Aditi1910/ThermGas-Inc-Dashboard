@@ -40,6 +40,7 @@ TIERS = [
     ("Tier 4 · Low", "Industry is a secondary activity"),
 ]
 TIER4_GREY = "#A9ADBB"
+CLIENT_GREY = "#D3D5DC"  # existing ThermGAS clients ("New prospects only" filter)
 
 # EPA's 10 regions: (regional office, states/territories, short description)
 REGION_INFO: dict[str, tuple[str, str, str]] = {
@@ -153,6 +154,64 @@ for region in sel_regions:
 state_pool = data[data["FacEPARegion"].isin(sel_regions)] if sel_regions else data
 sel_states = st.sidebar.multiselect("State", sorted(state_pool["FacState"].unique()), placeholder="All states")
 st.sidebar.divider()
+
+# ---- New prospects only: mark existing ThermGAS clients so totals cover new prospects only
+fac_labels = (data.dropna(subset=["RegistryID"]).drop_duplicates("RegistryID")
+              .set_index("RegistryID")
+              .apply(lambda r: f"{r['FacName']} · {r['FacCity']}, {r['FacState']}", axis=1)
+              .to_dict())
+
+
+def load_client_list() -> None:
+    """Read an uploaded CSV of clients (FRS Registry ID column, or facility names) into the picker."""
+    up = st.session_state.get("clients_upload")
+    if up is None:
+        return
+    try:
+        lst = pd.read_csv(up, dtype=str)
+    except Exception:  # noqa: BLE001
+        st.session_state["clients_msg"] = "Couldn't read that file. Upload a CSV saved from this list."
+        return
+    id_col = next((c for c in lst.columns if c.strip().lower() in
+                   ("frs registry id", "registryid", "registry_id", "registry id")), None)
+    if id_col:
+        ids = [i.strip() for i in lst[id_col].dropna() if i.strip() in fac_labels]
+    else:
+        names = {n.strip().upper() for n in lst.iloc[:, 0].dropna()}
+        ids = [rid for rid, lab in fac_labels.items() if lab.split(" · ")[0].upper() in names]
+    st.session_state["clients"] = sorted(set(st.session_state.get("clients", [])) | set(ids))
+    st.session_state["clients_msg"] = f"Loaded {len(ids):,} clients from {up.name}."
+
+
+if "clients" in st.session_state:  # keep the list while the toggle is off (widget not rendered)
+    st.session_state["clients"] = st.session_state["clients"]
+new_only = st.sidebar.toggle("New prospects only", key="new_only")
+if not new_only:
+    st.sidebar.caption("Turn this on to set aside facilities that are already ThermGAS clients. You can "
+                       "then search and mark your existing clients; they'll show in grey on the map and "
+                       "ranking and won't count toward totals, so you only see new prospects.")
+    client_ids: set[str] = set()
+else:
+    st.sidebar.markdown("**Existing clients**")
+    picked = st.sidebar.multiselect(
+        "Existing clients", list(fac_labels), key="clients", format_func=fac_labels.get,
+        placeholder="Search facility name", label_visibility="collapsed",
+    )
+    client_ids = set(picked)
+    st.sidebar.caption(f"{len(client_ids):,} client{'s' if len(client_ids) != 1 else ''} marked · "
+                       "shown in grey")
+    save_col, load_col = st.sidebar.columns(2)
+    save_col.download_button(
+        "Save list",
+        pd.DataFrame({"FRS Registry ID": picked,
+                      "Facility": [fac_labels[i] for i in picked]}).to_csv(index=False).encode("utf-8"),
+        "thermgas_existing_clients.csv", "text/csv", width="stretch",
+    )
+    with load_col.popover("Load list", width="stretch"):
+        st.file_uploader("Client list CSV", type="csv", key="clients_upload", on_change=load_client_list)
+    if msg := st.session_state.pop("clients_msg", None):
+        st.sidebar.caption(msg)
+st.sidebar.divider()
 st.sidebar.caption("Showing active facilities only.")
 st.sidebar.caption(f"Source: {source}")
 st.sidebar.caption(f"Last fetched: {fetched_at} · refreshes automatically every 7 days")
@@ -196,14 +255,24 @@ def draw_map(df: pd.DataFrame, groups: list[str], priority_cats: list[str] | Non
         geo["radius"] = geo["TierIdx"].map({0: 10000, 1: 7000, 2: 4000, 3: 3000})
         geo["Label"] = [f"#{int(r):,} in {c} · {TIERS[int(t)][0]}"
                         for r, c, t in zip(geo["Rank"], geo["Category"], geo["TierIdx"])]
-        geo = geo.sort_values("TierIdx", ascending=False)  # Tier 1 drawn on top
     else:
         geo["Group"] = geo["Groups"].map(lambda gs: next(g for g in gs if g in groups))
         geo["color"] = geo["Group"].map(lambda g: rgb(GROUP_COLORS[g]))
         geo["radius"] = 4500
         geo["Label"] = geo["Group"]
-        geo = geo.sort_values("Group", key=lambda s: s.map(
-            {"Pharmaceutical": 0, "Data centers": 1, "Batteries": 2, "Semiconductors": 3}))
+    if priority_cats:
+        geo["order"] = 3 - geo["TierIdx"]  # Tier 1 drawn on top
+    else:
+        geo["order"] = geo["Group"].map({"Pharmaceutical": 0, "Data centers": 1, "Batteries": 2,
+                                         "Semiconductors": 3})
+    is_client = geo["RegistryID"].isin(client_ids)
+    if is_client.any():  # existing clients: light grey, small, drawn underneath
+        geo.loc[is_client, "color"] = pd.Series([rgb(CLIENT_GREY, 170)] * int(is_client.sum()),
+                                                index=geo.index[is_client])
+        geo.loc[is_client, "radius"] = 3000
+        geo.loc[is_client, "Label"] = "Existing ThermGAS client"
+        geo.loc[is_client, "order"] = -1
+    geo = geo.sort_values("order")
     st.pydeck_chart(
         pdk.Deck(
             map_style=None,  # Streamlit's theme-aware basemap
@@ -232,7 +301,12 @@ def draw_map(df: pd.DataFrame, groups: list[str], priority_cats: list[str] | Non
         legend = " &nbsp; ".join(dot(GROUP_COLORS[g]) + g for g in groups)
         legend += (f"<br><span style='color:{GREY}'>Select an industry above to see its prospect "
                    "priority on the map.</span>")
-    st.markdown(legend + f" &nbsp; <span style='color:{GREY}'>· {len(geo):,} facilities mapped</span>",
+    n_clients = int(is_client.sum())
+    if n_clients:
+        legend = legend.replace("<br>", f" &nbsp;&nbsp; {dot(CLIENT_GREY)}Existing client<br>", 1)
+    mapped = f"{len(geo) - n_clients:,} facilities mapped" + (
+        f" + {n_clients:,} existing client{'s' if n_clients != 1 else ''} in grey" if n_clients else "")
+    st.markdown(legend + f" &nbsp; <span style='color:{GREY}'>· {mapped}</span>",
                 unsafe_allow_html=True)
 
 
@@ -293,7 +367,8 @@ def ranking_section(cats: list[str], key: str) -> None:
     cat = st.selectbox("Industry", cats, key=f"{key}_rankcat", format_func=cat_label)
     group = CATEGORY_GROUP.get(cat, "Pharmaceutical")
     sr = geo_filter(ranked_by_cat[cat])
-    counts = sr["TierIdx"].value_counts()
+    sr_client = sr["RegistryID"].isin(client_ids)
+    counts = sr.loc[~sr_client, "TierIdx"].value_counts()  # existing clients don't count
     tcols = st.columns(4)
     for i, (name, rule) in enumerate(TIERS):
         tcols[i].markdown(f"{dot(tier_color(group, i), 12)}<b>{name}</b><br><span style='color:{GREY};"
@@ -318,11 +393,21 @@ def ranking_section(cats: list[str], key: str) -> None:
         "NAICS Codes": sr["FacNAICSCodes"],
         "FRS Registry ID": sr["RegistryID"],
     })
+    if client_ids:
+        table.insert(2, "Existing client", sr_client.map(yn).values)
+        n_cl = int(sr_client.sum())
+        if n_cl:
+            st.caption(f"{n_cl:,} existing client{'s' if n_cl != 1 else ''} shown in grey and left out "
+                       "of the tier counts above. Ranks stay national.")
     colors = {name: tier_color(group, i) for i, (name, _) in enumerate(TIERS)}
+    client_rows = set(sr.index[sr_client])
     styled = table.style.apply(
         lambda col: [f"background-color:{colors[v]};color:"
                      f"{'#FFFFFF' if v.startswith(('Tier 1', 'Tier 2')) else '#2D3142'}" for v in col],
         subset=["Tier"],
+    ).apply(
+        lambda row: ["color:#9A9CA4;background-color:#EEEFF2" if row.name in client_rows else ""
+                     for _ in row], axis=1,
     ).format({"GHG (t CO₂e)": "{:,.0f}", "TRI on-site releases (lbs)": "{:,.0f}"})
     st.dataframe(styled, width="stretch", hide_index=True, height=420, key=f"{key}_ranktbl")
     st.download_button(f"Download {cat} ranking as CSV", table.to_csv(index=False).encode("utf-8"),
@@ -362,14 +447,18 @@ def market_tab(groups: list[str], cats: list[str], key: str) -> None:
         shown_groups = [g for g in groups if g in {CATEGORY_GROUP.get(c, "Pharmaceutical") for c in sel}]
     else:
         shown_groups = groups
-    kpis(df, shown_groups)
+    prospects = df[~df["RegistryID"].isin(client_ids)]  # existing clients don't count toward totals
+    kpis(prospects, shown_groups)
     if df.empty:
         st.info("No facilities match the current filters.")
         return
     draw_map(df, shown_groups, sel or None, key=f"{key}_map")
-    charts(df, shown_groups, active_cats, key)
+    if prospects.empty:
+        st.info("Every facility here is marked as an existing client.")
+        return
+    charts(prospects, shown_groups, active_cats, key)
     ranking_section(active_cats, key)
-    data_table(df, key)
+    data_table(prospects, key)
 
 
 # ---------------------------------------------------------------- page

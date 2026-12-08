@@ -30,6 +30,9 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 - **Automatic priority map:** select one or more industries in a tab and its map switches from
   industry colors to prospect-priority shading (darker and bigger = higher priority, grey = Tier 4).
 - **Sidebar:** EPA region (with a short description card per region) and state; applies to all tabs.
+- **New prospects only:** a sidebar switch that lets you search and mark existing ThermGAS clients.
+  Marked facilities show in grey on the map and ranking and are left out of totals, charts and tier
+  counts. **Save list** / **Load list** keep the client list as a CSV between visits.
 - **CSV downloads** for each ranking and each tab's facility table.
 
 ## Prospect ranking
