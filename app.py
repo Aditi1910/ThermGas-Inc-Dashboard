@@ -387,8 +387,9 @@ st.markdown(
     .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:.4rem 0 1rem}
     .kpi{background:#F7F4EF;border-radius:12px;padding:14px 16px;border-top:4px solid var(--c)}
     .kpi .lab{font-size:.8rem;color:#72768A}
+    .st-key-sign_sel button[aria-pressed="true"]{background:#2F5597 !important;border-color:#2F5597 !important}
+    .st-key-sign_sel button[aria-pressed="true"] *{color:#FFFFFF !important}
     .kpi .val{font-size:1.85rem;font-weight:600;color:#2D3142;line-height:1.2;margin-top:4px}
-    .kpi .delta{font-size:.8rem;color:#2F5597;margin-top:3px}
     .tcard{border:1.5px solid #E6E2DB;border-radius:10px;padding:12px 14px;transition:background .15s,border-color .15s;
       height:100%;color:#31333F}
     .tcard .n{display:flex;align-items:center;gap:8px;font-size:1.05rem;font-weight:600}
@@ -444,22 +445,17 @@ long = long.sort_values(SORT + ["FacName"], ascending=[False] * len(SORT) + [Tru
 counts = long.loc[~long["IsClient"], "TierIdx"].value_counts()
 
 # ---- KPI cards
-best = long[~long["IsClient"]].sort_values(["TierIdx", "Rank"]).drop_duplicates("RegistryID")
 pen = prospects["FacTotalPenalties"].sum()
 cards = [
-    ("Matching facilities", f"{len(prospects):,}",
-     f"▲ {int((best['TierIdx'] == 0).sum()):,} Tier 1 · {int((best['TierIdx'] == 1).sum()):,} Tier 2 sites", "#2D3142"),
-    ("Total penalties (5 yr)", f"${pen / 1e6:,.1f}M" if pen >= 1e6 else f"${pen:,.0f}",
-     f"{int((prospects['FacTotalPenalties'] > 0).sum()):,} facilities penalized", "#72768A"),
+    ("Matching facilities", f"{len(prospects):,}", "#2D3142"),
+    ("Total penalties (5 yr)", f"${pen / 1e6:,.1f}M" if pen >= 1e6 else f"${pen:,.0f}", "#72768A"),
 ]
 for g in groups:
-    in_g = best[best["CatGroup"] == g]
-    cards.append((g, f"{int(prospects['Groups'].map(lambda gs: g in gs).sum()):,}",
-                  f"▲ {int((in_g['TierIdx'] == 0).sum()):,} Tier 1", GROUP_COLORS[g]))
+    cards.append((g, f"{int(prospects['Groups'].map(lambda gs: g in gs).sum()):,}", GROUP_COLORS[g]))
 st.markdown("<div class='kpi-grid'>" + "".join(
     f"<div class='kpi' style='--c:{color}'><div class='lab'>{dot(color, 9)}{lab}</div>"
-    f"<div class='val'>{val}</div><div class='delta'>{delta}</div></div>"
-    for lab, val, delta, color in cards) + "</div>", unsafe_allow_html=True)
+    f"<div class='val'>{val}</div></div>"
+    for lab, val, color in cards) + "</div>", unsafe_allow_html=True)
 
 draw_map(df, groups, cats, key="map_all")
 charts(prospects, groups, cats, "main")
@@ -515,12 +511,23 @@ for i, col in enumerate(st.columns(4)):
             unsafe_allow_html=True)
         st.button(f"Toggle Tier {i + 1}", key=f"tierbtn_{i}", on_click=toggle_tier, args=(i,))
 
+SIGNS = {"GHG reporter": "SignGHG", "TRI reporter": "SignTRI", "EPA major": "SignMajor",
+         "Large haz-waste generator": "SignLQG"}
+sel_signs = st.pills("Only show facilities with a ✓ in", list(SIGNS), selection_mode="multi", key="sign_sel",
+                     help="Pick one or more size signs. Facilities must have a ✓ in every sign you pick.") or []
 shown = long[long["TierIdx"].isin(sel_tiers)] if sel_tiers else long
+for sg in sel_signs:
+    shown = shown[shown[SIGNS[sg]].astype(bool)]
+filtered = bool(sel_tiers or sel_signs)
 n_shown = int((~shown["IsClient"]).sum())
 hint_col, btn_col = st.columns([3, 1.2], vertical_alignment="center")
+sign_txt = (" with ✓ " + " + ".join(sel_signs)) if sel_signs else ""
 if sel_tiers:
-    hint_col.markdown(f"<span class='tier-hint'>Showing <b>{' + '.join(f'Tier {i + 1}' for i in sel_tiers)}</b> · "
-                      f"{n_shown:,} facilities, ranked from 1</span>", unsafe_allow_html=True)
+    hint_col.markdown(f"<span class='tier-hint'>Showing <b>{' + '.join(f'Tier {i + 1}' for i in sel_tiers)}</b>"
+                      f"{sign_txt} · {n_shown:,} facilities, ranked from 1</span>", unsafe_allow_html=True)
+elif sel_signs:
+    hint_col.markdown(f"<span class='tier-hint'>Showing <b>all tiers</b>{sign_txt} · {n_shown:,} facilities, "
+                      "ranked from 1</span>", unsafe_allow_html=True)
 else:
     hint_col.markdown(f"<span class='tier-hint'>Showing <b>all tiers</b> · {n_shown:,} facilities · "
                       "click a tier to filter</span>", unsafe_allow_html=True)
@@ -529,7 +536,7 @@ btn_col.button("Show all tiers", on_click=clear_tiers, width="stretch")
 yn = lambda b: "✓" if b else ""  # noqa: E731
 multi = len(cats) > 1
 table = pd.DataFrame({
-    "Rank": range(1, len(shown) + 1) if sel_tiers else shown["Rank"].astype(int).values,
+    "Rank": range(1, len(shown) + 1) if filtered else shown["Rank"].astype(int).values,
     "Tier": shown["TierIdx"].map(lambda i: f"Tier {i + 1} · {TIER_NAME[i]}").values,
     "Facility": shown["FacName"].values,
     "Industry": shown["Category"].str.replace(" Manufacturing", "").values,
@@ -548,7 +555,7 @@ table = pd.DataFrame({
     "NAICS Codes": shown["FacNAICSCodes"].values,
     "FRS Registry ID": shown["RegistryID"].values,
 })
-if not sel_tiers:
+if not filtered:
     table = table.drop(columns="National rank")
 if not multi:
     table = table.drop(columns=["Industry"] + (["National rank"] if "National rank" in table else []))
@@ -560,8 +567,9 @@ styled = table.style.apply(lambda col: [tier_css[v] for v in col], subset=["Tier
     lambda row: ["color:#9A9CA4;background-color:#EEEFF2" if row.name in cl_rows else "" for _ in row], axis=1,
 ).format({"GHG (t CO₂e)": "{:,.0f}", "TRI on-site releases (lbs)": "{:,.0f}"})
 st.dataframe(styled, width="stretch", hide_index=True, height=440,
-             key=f"rank_tbl_{'-'.join(map(str, sel_tiers)) or 'all'}")  # new key = back to top on filter change
+             key=f"rank_tbl_{'-'.join(map(str, sel_tiers)) or 'all'}_{'-'.join(SIGNS[x] for x in sel_signs)}")  # new key = back to top on filter change
 scope = (" + ".join(f"Tier {i + 1}" for i in sel_tiers) + " of ") if sel_tiers else ""
+scope = (f"✓ {' + '.join(sel_signs)} · " if sel_signs else "") + scope
 what = cats[0] if not multi else f"{len(cats)} industries"
 st.download_button(f"Download {scope}{what} ranking as CSV", table.to_csv(index=False).encode("utf-8"),
                    "prospect_ranking.csv", "text/csv", key="rank_dl")
