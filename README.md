@@ -24,11 +24,15 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 - **One industry filter** for all 12 industries, in any combination, with quick picks for
   *All industries*, *Growth markets* and *All pharmaceutical*. It stays pinned at the top while
   you scroll.
-- **Tier tabs (Tier 1–4)** that combine every selected industry. Each tab shows per-industry
-  counts, a map of that tier, a table (facility, industry, national rank in that industry, size
-  signs) and a CSV download. A facility in several selected industries appears once per industry.
-- **KPIs and a priority map** for the selection (darker and bigger = higher priority,
-  grey = Tier 4), plus charts and the full facility table in expanders at the bottom.
+- **KPI cards** for the selection: matching facilities (with Tier 1 / Tier 2 counts), penalties,
+  and one card per industry group.
+- **Priority map** (darker and bigger = higher priority, grey = Tier 4) and **facilities by state /
+  by industry** bar charts.
+- **Prospect ranking with tier cards:** Tier 1–4 cards act as multi-select filters for one ranking
+  table across every selected industry. Filtered lists are ranked from 1; "Show all tiers" resets.
+  The table shows the four size signs as ✓ columns, and the CSV download follows the selection.
+  A facility in several selected industries appears once per industry.
+- **Full facility table** in an expander at the bottom.
 - **Four industry colors:** semiconductors purple, batteries orange, data centers
   green, pharmaceutical blue.
 - **Sidebar:** EPA region (with a short description card per region) and state; applies to all tabs.

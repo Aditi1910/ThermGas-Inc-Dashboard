@@ -1,7 +1,8 @@
 """ThermGas Inc. facilities dashboard - EPA ECHO data for growth-market and pharmaceutical prospects.
 
-Layout: one sticky industry filter (any combination of the 12 industries), KPIs, a priority map,
-and Tier 1-4 tabs that combine every selected industry. Only active facilities are shown.
+Layout: one sticky industry filter (any combination of the 12 industries), KPI cards, a priority map,
+facilities-by-state and by-industry charts, and a prospect ranking whose Tier 1-4 cards act as
+multi-select filters. Only active facilities are shown.
 """
 
 from datetime import datetime, timezone
@@ -383,6 +384,31 @@ st.markdown(
       background-color:#2F5597 !important;color:#FFFFFF !important;}
     .st-key-industry_bar [data-baseweb="select"] > div:focus-within{border-color:#2F5597 !important;}
     .st-key-new_only label:has(input:checked) > div:nth-child(2){background-color:#2F5597 !important;}
+    .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:.4rem 0 1rem}
+    .kpi{background:#F7F4EF;border-radius:12px;padding:14px 16px;border-top:4px solid var(--c)}
+    .kpi .lab{font-size:.8rem;color:#72768A}
+    .kpi .val{font-size:1.85rem;font-weight:600;color:#2D3142;line-height:1.2;margin-top:4px}
+    .kpi .delta{font-size:.8rem;color:#2F5597;margin-top:3px}
+    .tcard{border:1.5px solid #E6E2DB;border-radius:10px;padding:12px 14px;transition:background .15s,border-color .15s;
+      height:100%;color:#31333F}
+    .tcard .n{display:flex;align-items:center;gap:8px;font-size:1.05rem;font-weight:600}
+    .tcard .dt{width:12px;height:12px;border-radius:50%;display:inline-block}
+    .tcard .d{display:block;font-size:.85rem;color:#808495;margin:4px 0 6px}
+    .tcard .c{font-size:1.45rem}.tcard .c small{font-size:1rem}
+    .tcard.on .d{color:inherit;opacity:.85}.tcard.on .dt{background:#fff !important}
+    div[class*="st-key-tiercard_"]{position:relative;margin-bottom:6px}
+    div[class*="st-key-tiercard_"]:hover .tcard{border-color:#808495}
+    div[class*="st-key-tiercard_"] [data-testid="stElementContainer"]:has([data-testid="stButton"]){
+      position:absolute !important;inset:0;z-index:2;width:100% !important;height:100% !important;margin:0}
+    div[class*="st-key-tiercard_"] [data-testid="stButton"]{width:100%;height:100%;margin:0}
+    div[class*="st-key-tiercard_"] [data-testid="stButton"] button{width:100%;height:100%;opacity:0;cursor:pointer}
+    .tier-hint{font-size:.85rem;color:#808495}.tier-hint b{color:#31333F}
+    @media (max-width:1100px){
+      div[data-testid="stHorizontalBlock"]:has(.st-key-tiercard_0){flex-wrap:wrap;row-gap:14px}
+      div[data-testid="stHorizontalBlock"]:has(.st-key-tiercard_0) > div{min-width:calc(50% - 1rem) !important;
+        flex:1 1 calc(50% - 1rem) !important}}
+    .chip{display:inline-block;border-radius:999px;padding:3px 10px;font-size:.8rem;margin:0 6px 6px 0;
+      background:#F1EFE8;color:#2D3142}
     </style>""",
     unsafe_allow_html=True,
 )
@@ -405,12 +431,9 @@ cats = sel or ALL_CATS
 groups = group_of(cats)
 df = base[base["Categories"].map(lambda cs: any(c in cats for c in cs))]
 prospects = df[~df["RegistryID"].isin(client_ids)]
-
-kpis(prospects, groups)
 if df.empty:
     st.info("No facilities match the current filters.")
     st.stop()
-draw_map(df, groups, cats, key="map_all")
 
 # ---- one row per (facility, selected industry), with its national rank and tier in that industry
 SORT = ["Primary", "SizeSigns", "Programs", "GHGCO2Releases", "TRIOnSiteReleases"]
@@ -419,73 +442,127 @@ long["IsClient"] = long["RegistryID"].isin(client_ids)
 long = long.sort_values(SORT + ["FacName"], ascending=[False] * len(SORT) + [True], na_position="last")
 counts = long.loc[~long["IsClient"], "TierIdx"].value_counts()
 
-st.subheader("Prospects by tier")
-st.caption(f"{len(cats)} industr{'y' if len(cats) == 1 else 'ies'} selected. A facility in several selected "
-           "industries appears once per industry. Ranks are national within each industry.")
-yn = lambda b: "✓" if b else ""  # noqa: E731
-tabs = st.tabs([f"{name} ({int(counts.get(i, 0)):,})" for i, (name, _) in enumerate(TIERS)])
-for i, tab in enumerate(tabs):
-    with tab:
-        t = long[long["TierIdx"] == i]
-        st.markdown(f"<span style='color:{GREY}'>{TIERS[i][1]}</span>", unsafe_allow_html=True)
-        if t.empty:
-            st.info(f"No {TIERS[i][0].split(' ·')[0]} facilities for the selected industries.")
-            continue
-        # per-industry counts as colored chips
-        by_ind = t[~t["IsClient"]].groupby("Category").size().reindex(cats).dropna().astype(int)
-        st.markdown(" &nbsp; ".join(
-            f"{dot(tier_color(CATEGORY_GROUP.get(c, 'Pharmaceutical'), i), 11)}{c}: <b>{n:,}</b>"
-            for c, n in by_ind.items()), unsafe_allow_html=True)
-        # map of just this tier
-        g = t.drop_duplicates("RegistryID").dropna(subset=["FacLat", "FacLong"]).copy()
-        g = g[g["FacLat"].between(-90, 90) & g["FacLong"].between(-180, 180)]
-        g["color"] = [rgb(CLIENT_GREY, 170) if cl else rgb(tier_color(cg, i), 225)
-                      for cg, cl in zip(g["CatGroup"], g["IsClient"])]
-        g["Label"] = [f"#{int(r):,} in {c}" for r, c in zip(g["Rank"], g["Category"])]
-        st.pydeck_chart(pdk.Deck(
-            map_style=None,
-            initial_view_state=pdk.ViewState(latitude=39.5, longitude=-96.5, zoom=3.2 if not sel_states else 5),
-            layers=[pdk.Layer("ScatterplotLayer", data=g[["FacName", "FacCity", "FacState", "Label",
-                                                          "FacLat", "FacLong", "color"]],
-                              get_position="[FacLong, FacLat]", get_fill_color="color",
-                              get_radius=[9000, 7000, 4500, 4000][i], radius_min_pixels=3,
-                              radius_max_pixels=12, pickable=True)],
-            tooltip={"text": "{FacName}\n{FacCity}, {FacState}\n{Label}"},
-        ), height=360, key=f"tiermap_{i}")
-        table = pd.DataFrame({
-            "Facility": t["FacName"],
-            "Industry": t["Category"].str.replace(" Manufacturing", ""),
-            "Rank in industry": t["Rank"],
-            "City": t["FacCity"],
-            "State": t["FacState"],
-            "Primary activity": t["Primary"].map(yn),
-            "Size signs (0–4)": t["SizeSigns"],
-            "GHG reporter": t["SignGHG"].map(yn),
-            "TRI reporter": t["SignTRI"].map(yn),
-            "EPA major": t["SignMajor"].map(yn),
-            "Large haz-waste generator": t["SignLQG"].map(yn),
-            "EPA programs (0–3)": t["Programs"],
-            "GHG (t CO₂e)": t["GHGCO2Releases"].round(0),
-            "TRI on-site releases (lbs)": t["TRIOnSiteReleases"].round(0),
-            "NAICS Codes": t["FacNAICSCodes"],
-            "FRS Registry ID": t["RegistryID"],
-        })
-        if client_ids:
-            table.insert(1, "Existing client", t["IsClient"].map(yn).values)
-        ind_color = {c.replace(" Manufacturing", ""): tier_color(CATEGORY_GROUP.get(c, "Pharmaceutical"), 2)
-                     for c in cats}
-        cl_rows = set(t.index[t["IsClient"]])
-        styled = table.style.apply(
-            lambda col: [f"background-color:{ind_color[v]};color:#2D3142" for v in col], subset=["Industry"],
-        ).apply(
-            lambda row: ["color:#9A9CA4;background-color:#EEEFF2" if row.name in cl_rows else "" for _ in row],
-            axis=1,
-        ).format({"GHG (t CO₂e)": "{:,.0f}", "TRI on-site releases (lbs)": "{:,.0f}"})
-        st.dataframe(styled, width="stretch", hide_index=True, height=420, key=f"tiertbl_{i}")
-        st.download_button(f"Download {TIERS[i][0].split(' ·')[0]} as CSV",
-                           table.to_csv(index=False).encode("utf-8"),
-                           f"tier{i + 1}_prospects.csv", "text/csv", key=f"tierdl_{i}")
+# ---- KPI cards
+best = long[~long["IsClient"]].sort_values(["TierIdx", "Rank"]).drop_duplicates("RegistryID")
+pen = prospects["FacTotalPenalties"].sum()
+cards = [
+    ("Matching facilities", f"{len(prospects):,}",
+     f"▲ {int((best['TierIdx'] == 0).sum()):,} Tier 1 · {int((best['TierIdx'] == 1).sum()):,} Tier 2 sites", "#2D3142"),
+    ("Total penalties (5 yr)", f"${pen / 1e6:,.1f}M" if pen >= 1e6 else f"${pen:,.0f}",
+     f"{int((prospects['FacTotalPenalties'] > 0).sum()):,} facilities penalized", "#72768A"),
+]
+for g in groups:
+    in_g = best[best["CatGroup"] == g]
+    cards.append((g, f"{int(prospects['Groups'].map(lambda gs: g in gs).sum()):,}",
+                  f"▲ {int((in_g['TierIdx'] == 0).sum()):,} Tier 1", GROUP_COLORS[g]))
+st.markdown("<div class='kpi-grid'>" + "".join(
+    f"<div class='kpi' style='--c:{color}'><div class='lab'>{dot(color, 9)}{lab}</div>"
+    f"<div class='val'>{val}</div><div class='delta'>{delta}</div></div>"
+    for lab, val, delta, color in cards) + "</div>", unsafe_allow_html=True)
 
-with st.expander("Charts: facilities by state and industry"):
-    charts(prospects, groups, cats, "demo")
-data_table(prospects, "demo")
+draw_map(df, groups, cats, key="map_all")
+charts(prospects, groups, cats, "main")
+
+# ---- Prospect ranking: tier cards act as multi-select filters for one ranking table
+TIER_BG = ["#1E3170", "#3F5FAE", "#A9B9DD", "#DCE3F0"]
+TIER_FG = ["#FFFFFF", "#FFFFFF", "#1A2240", "#1A2240"]
+TIER_NAME = ["Top priority", "High", "Moderate", "Low"]
+TIER_RULE = ["Primary activity, 3–4 size signs", "Primary activity, 1–2 size signs",
+             "Primary activity, no size signs", "Industry is a secondary activity"]
+st.session_state.setdefault("tier_sel", [])
+
+
+def toggle_tier(i: int) -> None:
+    cur = set(st.session_state["tier_sel"])
+    cur.symmetric_difference_update({i})
+    st.session_state["tier_sel"] = sorted(cur)
+
+
+def clear_tiers() -> None:
+    st.session_state["tier_sel"] = []
+
+
+st.subheader("Prospect ranking")
+st.caption("Each active facility is ranked nationally within its industry (1 = strongest prospect). "
+           "Click a tier to filter the list below.")
+with st.expander("How the ranking works"):
+    st.markdown(
+        "**Size signs (0–4 points)**, one point for each EPA threshold crossed:\n"
+        "1. Reports greenhouse gases (25,000+ metric tons CO₂e a year)\n"
+        "2. Reports toxic chemical releases (Toxics Release Inventory)\n"
+        "3. Is an EPA “major” facility\n"
+        "4. Is a large quantity hazardous waste generator (1,000+ kg a month)\n\n"
+        "**EPA programs (0–3):** air, water, hazardous waste.\n\n"
+        "**Sort order:** (1) facilities whose primary activity is that industry come first, "
+        "(2) more size signs, (3) more EPA programs, (4) larger emissions (GHG CO₂e, then TRI "
+        "on-site pounds) break ties. Nobody is removed.\n\n"
+        "*Primary activity* = the industry's code is the facility's only NAICS code, or EPA's air "
+        "or water program lists it as the facility's industry."
+    )
+
+sel_tiers = st.session_state["tier_sel"]
+for i, col in enumerate(st.columns(4)):
+    on = i in sel_tiers
+    style = f"background:{TIER_BG[i]};border-color:{TIER_BG[i] if i < 3 else '#B9C2D6'};color:{TIER_FG[i]}" if on else ""
+    dot_style = f"background:{TIER_BG[i]}" + (";border:1px solid #B9C2D6" if i == 3 else "")
+    with col.container(key=f"tiercard_{i}"):
+        st.markdown(
+            f"<div class='tcard{' on' if on else ''}' style='{style}'>"
+            f"<span class='n'><span class='dt' style='{dot_style}'></span>Tier {i + 1} · {TIER_NAME[i]}</span>"
+            f"<span class='d'>{TIER_RULE[i]}</span>"
+            f"<span class='c'>{int(counts.get(i, 0)):,} <small>facilities</small></span></div>",
+            unsafe_allow_html=True)
+        st.button(f"Toggle Tier {i + 1}", key=f"tierbtn_{i}", on_click=toggle_tier, args=(i,))
+
+shown = long[long["TierIdx"].isin(sel_tiers)] if sel_tiers else long
+n_shown = int((~shown["IsClient"]).sum())
+hint_col, btn_col = st.columns([3, 1.2], vertical_alignment="center")
+if sel_tiers:
+    hint_col.markdown(f"<span class='tier-hint'>Showing <b>{' + '.join(f'Tier {i + 1}' for i in sel_tiers)}</b> · "
+                      f"{n_shown:,} facilities, ranked from 1</span>", unsafe_allow_html=True)
+else:
+    hint_col.markdown(f"<span class='tier-hint'>Showing <b>all tiers</b> · {n_shown:,} facilities · "
+                      "click a tier to filter</span>", unsafe_allow_html=True)
+btn_col.button("Show all tiers", on_click=clear_tiers, width="stretch")
+
+yn = lambda b: "✓" if b else ""  # noqa: E731
+multi = len(cats) > 1
+table = pd.DataFrame({
+    "Rank": range(1, len(shown) + 1) if sel_tiers else shown["Rank"].astype(int).values,
+    "Tier": shown["TierIdx"].map(lambda i: f"Tier {i + 1} · {TIER_NAME[i]}").values,
+    "Facility": shown["FacName"].values,
+    "Industry": shown["Category"].str.replace(" Manufacturing", "").values,
+    "National rank": shown["Rank"].astype(int).values,
+    "City": shown["FacCity"].values,
+    "State": shown["FacState"].values,
+    "Primary activity": shown["Primary"].map(yn).values,
+    "Size signs (0–4)": shown["SizeSigns"].astype(int).values,
+    "GHG reporter": shown["SignGHG"].map(yn).values,
+    "TRI reporter": shown["SignTRI"].map(yn).values,
+    "EPA major": shown["SignMajor"].map(yn).values,
+    "Large haz-waste generator": shown["SignLQG"].map(yn).values,
+    "EPA programs (0–3)": shown["Programs"].astype(int).values,
+    "GHG (t CO₂e)": shown["GHGCO2Releases"].round(0).values,
+    "TRI on-site releases (lbs)": shown["TRIOnSiteReleases"].round(0).values,
+    "NAICS Codes": shown["FacNAICSCodes"].values,
+    "FRS Registry ID": shown["RegistryID"].values,
+})
+if not sel_tiers:
+    table = table.drop(columns="National rank")
+if not multi:
+    table = table.drop(columns=["Industry"] + (["National rank"] if "National rank" in table else []))
+if client_ids:
+    table.insert(3, "Existing client", shown["IsClient"].map(yn).values)
+tier_css = {f"Tier {i + 1} · {TIER_NAME[i]}": f"background-color:{TIER_BG[i]};color:{TIER_FG[i]}" for i in range(4)}
+cl_rows = set(table.index[shown["IsClient"].values])
+styled = table.style.apply(lambda col: [tier_css[v] for v in col], subset=["Tier"]).apply(
+    lambda row: ["color:#9A9CA4;background-color:#EEEFF2" if row.name in cl_rows else "" for _ in row], axis=1,
+).format({"GHG (t CO₂e)": "{:,.0f}", "TRI on-site releases (lbs)": "{:,.0f}"})
+st.dataframe(styled, width="stretch", hide_index=True, height=440,
+             key=f"rank_tbl_{'-'.join(map(str, sel_tiers)) or 'all'}")  # new key = back to top on filter change
+scope = (" + ".join(f"Tier {i + 1}" for i in sel_tiers) + " of ") if sel_tiers else ""
+what = cats[0] if not multi else f"{len(cats)} industries"
+st.download_button(f"Download {scope}{what} ranking as CSV", table.to_csv(index=False).encode("utf-8"),
+                   "prospect_ranking.csv", "text/csv", key="rank_dl")
+
+data_table(prospects, "main")
