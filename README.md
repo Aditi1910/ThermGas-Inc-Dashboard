@@ -21,14 +21,16 @@ industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
 ## Features
 
 - **Active facilities only.** Facilities ECHO doesn't flag as active are dropped.
-- **Three tabs**, each with one map, KPIs, charts, a prospect ranking and a data table:
-  - **Overview:** all industries
-  - **Growth markets:** semiconductors, batteries, data centers
-  - **Pharmaceutical:** 325411–325414, 424210, 621511, 621512, Bio Research, Pharma & Drug Retailers
+- **One industry filter** for all 12 industries, in any combination, with quick picks for
+  *All industries*, *Growth markets* and *All pharmaceutical*. It stays pinned at the top while
+  you scroll.
+- **Tier tabs (Tier 1–4)** that combine every selected industry. Each tab shows per-industry
+  counts, a map of that tier, a table (facility, industry, national rank in that industry, size
+  signs) and a CSV download. A facility in several selected industries appears once per industry.
+- **KPIs and a priority map** for the selection (darker and bigger = higher priority,
+  grey = Tier 4), plus charts and the full facility table in expanders at the bottom.
 - **Four industry colors:** semiconductors purple, batteries orange, data centers
   green, pharmaceutical blue.
-- **Automatic priority map:** select one or more industries in a tab and its map switches from
-  industry colors to prospect-priority shading (darker and bigger = higher priority, grey = Tier 4).
 - **Sidebar:** EPA region (with a short description card per region) and state; applies to all tabs.
 - **New prospects only:** a sidebar switch that lets you search and mark existing ThermGAS clients.
   Marked facilities show in grey on the map and ranking and are left out of totals, charts and tier
