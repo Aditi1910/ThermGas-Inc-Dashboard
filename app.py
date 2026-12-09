@@ -1,4 +1,4 @@
-"""ThermGas Inc. facilities dashboard - EPA ECHO data for growth-market and pharmaceutical prospects.
+"""ThermGAS Prospect Radar (ThermGas Inc. facilities dashboard) - EPA ECHO data for growth-market and pharmaceutical prospects.
 
 Layout: one sticky industry filter (any combination of the 12 industries), KPI cards, a priority map,
 facilities-by-state and by-industry charts, and a prospect ranking whose Tier 1-4 cards act as
@@ -108,7 +108,7 @@ def cat_label(cat: str) -> str:
     return f"{cat} ({', '.join(CATEGORY_CODES[cat])})"
 
 
-st.set_page_config(page_title="ThermGas Inc. Facilities Dashboard", page_icon="🏭", layout="wide")
+st.set_page_config(page_title="ThermGAS Prospect Radar", page_icon="📡", layout="wide")
 
 
 @st.cache_data(ttl=ONE_WEEK, show_spinner="Pulling the latest facility data from EPA ECHO…")
@@ -413,7 +413,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("ThermGas Inc. Facilities Dashboard")
+st.title("📡 ThermGAS Prospect Radar")
+st.markdown("#### *Where are the biggest energy users hiding?*")
 st.caption("Active EPA-regulated facilities in growth markets and pharmaceutical industries, from EPA ECHO.")
 
 with st.container(key="industry_bar"):

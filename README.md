@@ -1,4 +1,6 @@
-# ThermGas Inc. Facilities Dashboard
+# ThermGAS Prospect Radar
+
+*Where are the biggest energy users hiding?*
 
 A Streamlit dashboard of EPA-regulated facilities in 12 high-tech and life-science
 industries, built from **EPA ECHO** (Enforcement and Compliance History Online).
